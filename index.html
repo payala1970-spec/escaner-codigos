@@ -20,19 +20,20 @@
   .ok { color: #1a7f37; }
   .err { color: #c62828; }
   summary { font-weight: 600; cursor: pointer; }
+  .nota { font-size: 13px; color: #666; }
 </style>
 </head>
 <body>
 <h1>Escáner de códigos</h1>
 
-<details class="card" id="cfg">
+<details class="card" id="cfg" open>
   <summary>Configuración</summary>
   <label for="url">URL del script (termina en /exec)</label>
   <input id="url" type="url" autocomplete="off">
   <label for="token">Token</label>
   <input id="token" type="password" autocomplete="off">
   <button type="button" id="guardarCfg">Guardar configuración</button>
-  <p style="font-size:13px;color:#666">Se guarda solo en este teléfono; no se publica con la página.</p>
+  <p class="nota">Los valores de arriba vienen de la página; si los cambias aquí, se guardan en este teléfono.</p>
 </details>
 
 <div class="card">
@@ -41,7 +42,7 @@
     <button type="button" id="iniciar">Iniciar cámara</button>
     <button type="button" id="detener" class="sec">Detener</button>
   </div>
-  <div id="estadoCam" style="font-size:14px;color:#666;margin-top:6px"></div>
+  <div id="estadoCam" class="nota" style="margin-top:6px"></div>
 </div>
 
 <form class="card" id="form" autocomplete="off">
@@ -70,6 +71,11 @@
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
 const HOJA = 'Escaneos';
+// Pega aquí la URL /exec de la aplicación web de Apps Script.
+const CONFIG = {
+  url: 'PEGAR_AQUI_LA_URL_EXEC',
+  token: 'tk_Ahz7Pq2LwR9vXk4mNs6TdY8e'
+};
 const $ = id => document.getElementById(id);
 let controles = null;
 
@@ -80,18 +86,20 @@ function mostrar(texto, ok) {
 }
 
 function leerCfg() {
-  return { url: localStorage.getItem('url') || '', token: localStorage.getItem('token') || '' };
+  return {
+    url: localStorage.getItem('url') || CONFIG.url,
+    token: localStorage.getItem('token') || CONFIG.token
+  };
 }
 
-$('url').value = localStorage.getItem('url') || '';
-$('token').value = localStorage.getItem('token') || '';
+const cfgInicial = leerCfg();
+$('url').value = cfgInicial.url;
+$('token').value = cfgInicial.token;
 $('usuario').value = localStorage.getItem('usuario') || '';
-if (!$('url').value || !$('token').value) $('cfg').open = true;
 
 $('guardarCfg').addEventListener('click', () => {
   localStorage.setItem('url', $('url').value.trim());
   localStorage.setItem('token', $('token').value.trim());
-  $('cfg').open = false;
   mostrar('Configuración guardada', true);
 });
 
@@ -136,7 +144,8 @@ $('detener').addEventListener('click', () => { detenerCamara(); $('estadoCam').t
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const cfg = leerCfg();
-  if (!cfg.url || !cfg.token) { $('cfg').open = true; mostrar('Falta configurar la URL y el token', false); return; }
+  if (!cfg.url || cfg.url.startsWith('PEGAR_AQUI')) { mostrar('Falta la URL del script en Configuración', false); return; }
+  if (!cfg.token) { mostrar('Falta el token en Configuración', false); return; }
   const datos = {
     token: cfg.token,
     hoja: HOJA,
