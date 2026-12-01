@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escáner de códigos</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 12px; background: #f2f2f2; color: #222; }
+  h1 { font-size: 20px; margin: 4px 0 12px; }
+  .card { background: #fff; border-radius: 10px; padding: 12px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  video { width: 100%; border-radius: 8px; background: #000; }
+  label { display: block; font-size: 14px; margin: 10px 0 4px; }
+  input, select, textarea, button { width: 100%; font-size: 16px; padding: 10px; border-radius: 8px; border: 1px solid #ccc; font-family: inherit; }
+  button { background: #1d6fe0; color: #fff; border: none; font-weight: 600; margin-top: 12px; }
+  button.sec { background: #666; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  #estado { font-size: 15px; min-height: 22px; margin-top: 8px; }
+  .ok { color: #1a7f37; }
+  .err { color: #c62828; }
+  summary { font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Escáner de códigos</h1>
+
+<details class="card" id="cfg">
+  <summary>Configuración</summary>
+  <label for="url">URL del script (termina en /exec)</label>
+  <input id="url" type="url" autocomplete="off">
+  <label for="token">Token</label>
+  <input id="token" type="password" autocomplete="off">
+  <button type="button" id="guardarCfg">Guardar configuración</button>
+  <p style="font-size:13px;color:#666">Se guarda solo en este teléfono; no se publica con la página.</p>
+</details>
+
+<div class="card">
+  <video id="video" playsinline muted></video>
+  <div class="row">
+    <button type="button" id="iniciar">Iniciar cámara</button>
+    <button type="button" id="detener" class="sec">Detener</button>
+  </div>
+  <div id="estadoCam" style="font-size:14px;color:#666;margin-top:6px"></div>
+</div>
+
+<form class="card" id="form" autocomplete="off">
+  <label for="tipo">Tipo</label>
+  <select id="tipo"><option>Bodega</option><option>Medidor</option></select>
+
+  <label for="codigo">Código</label>
+  <input id="codigo" inputmode="numeric" required>
+
+  <label for="formato">Formato</label>
+  <select id="formato"><option>EAN-13</option><option>Code 128</option><option>Manual</option></select>
+
+  <label for="cantidad">Cantidad / Lectura</label>
+  <input id="cantidad" inputmode="decimal">
+
+  <label for="usuario">Usuario</label>
+  <input id="usuario">
+
+  <label for="notas">Notas</label>
+  <textarea id="notas" rows="2"></textarea>
+
+  <button type="submit">Guardar</button>
+  <div id="estado"></div>
+</form>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+const HOJA = 'Escaneos';
+const $ = id => document.getElementById(id);
+let controles = null;
+
+function mostrar(texto, ok) {
+  const e = $('estado');
+  e.textContent = texto;
+  e.className = ok === true ? 'ok' : ok === false ? 'err' : '';
+}
+
+function leerCfg() {
+  return { url: localStorage.getItem('url') || '', token: localStorage.getItem('token') || '' };
+}
+
+$('url').value = localStorage.getItem('url') || '';
+$('token').value = localStorage.getItem('token') || '';
+$('usuario').value = localStorage.getItem('usuario') || '';
+if (!$('url').value || !$('token').value) $('cfg').open = true;
+
+$('guardarCfg').addEventListener('click', () => {
+  localStorage.setItem('url', $('url').value.trim());
+  localStorage.setItem('token', $('token').value.trim());
+  $('cfg').open = false;
+  mostrar('Configuración guardada', true);
+});
+
+// Escaneo con cámara (ZXing: funciona en Android y iPhone con HTTPS)
+const pistas = new Map();
+pistas.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.CODE_128]);
+pistas.set(ZXing.DecodeHintType.TRY_HARDER, true);
+const lector = new ZXing.BrowserMultiFormatReader(pistas);
+
+async function iniciarCamara() {
+  if (controles) return;
+  try {
+    $('estadoCam').textContent = 'Abriendo cámara…';
+    controles = await lector.decodeFromConstraints(
+      { video: { facingMode: { ideal: 'environment' } } },
+      $('video'),
+      (resultado) => {
+        if (!resultado) return;
+        const esEan = resultado.getBarcodeFormat() === ZXing.BarcodeFormat.EAN_13;
+        $('codigo').value = resultado.getText();
+        $('formato').value = esEan ? 'EAN-13' : 'Code 128';
+        if (navigator.vibrate) navigator.vibrate(80);
+        detenerCamara();
+        $('estadoCam').textContent = 'Código leído';
+        $('cantidad').focus();
+      }
+    );
+    $('estadoCam').textContent = 'Apunta al código de barras';
+  } catch (err) {
+    controles = null;
+    $('estadoCam').textContent = 'No se pudo abrir la cámara: ' + err.message + '. Puedes escribir el código a mano.';
+  }
+}
+
+function detenerCamara() {
+  if (controles) { controles.stop(); controles = null; }
+}
+
+$('iniciar').addEventListener('click', iniciarCamara);
+$('detener').addEventListener('click', () => { detenerCamara(); $('estadoCam').textContent = 'Cámara detenida'; });
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const cfg = leerCfg();
+  if (!cfg.url || !cfg.token) { $('cfg').open = true; mostrar('Falta configurar la URL y el token', false); return; }
+  const datos = {
+    token: cfg.token,
+    hoja: HOJA,
+    tipo: $('tipo').value,
+    codigo: $('codigo').value.trim(),
+    formato: $('formato').value,
+    cantidad: $('cantidad').value.trim(),
+    usuario: $('usuario').value.trim(),
+    notas: $('notas').value.trim()
+  };
+  if (!datos.codigo) { mostrar('Falta el código', false); return; }
+  localStorage.setItem('usuario', datos.usuario);
+  mostrar('Enviando…');
+  try {
+    const r = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(datos)
+    });
+    const j = await r.json();
+    if (j.ok) {
+      mostrar('Guardado en la hoja', true);
+      $('codigo').value = '';
+      $('cantidad').value = '';
+      $('notas').value = '';
+      $('codigo').focus();
+    } else {
+      mostrar('Error: ' + (j.error || 'desconocido'), false);
+    }
+  } catch (err) {
+    mostrar('No se pudo enviar: ' + err.message, false);
+  }
+});
+</script>
+</body>
+</html>
